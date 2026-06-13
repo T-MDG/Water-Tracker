@@ -1,0 +1,475 @@
+import { useState, useEffect, useCallback } from "react";
+
+const STORAGE_KEY = "water-tracker-data";
+const GOAL_KEY = "water-tracker-goal";
+
+function getTodayKey() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function getLast7Days() {
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    days.push(d.toISOString().slice(0, 10));
+  }
+  return days;
+}
+
+function formatDay(dateStr) {
+  const d = new Date(dateStr + "T12:00:00");
+  return d.toLocaleDateString("en-US", { weekday: "short" }).slice(0, 3);
+}
+
+function formatDate(dateStr) {
+  const d = new Date(dateStr + "T12:00:00");
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+const WAVE_PATH =
+  "M0,40 C30,55 70,25 100,40 C130,55 170,25 200,40 L200,100 L0,100 Z";
+
+export default function WaterTracker() {
+  const [goal, setGoal] = useState(8);
+  const [data, setData] = useState({});
+  const [editingGoal, setEditingGoal] = useState(false);
+  const [tempGoal, setTempGoal] = useState("8");
+  const [ripple, setRipple] = useState(false);
+
+  // Load from storage
+  useEffect(() => {
+    async function load() {
+      try {
+        const goalRes = await window.storage.get(GOAL_KEY);
+        if (goalRes) setGoal(Number(goalRes.value));
+      } catch (_) {}
+      try {
+        const dataRes = await window.storage.get(STORAGE_KEY);
+        if (dataRes) setData(JSON.parse(dataRes.value));
+      } catch (_) {}
+    }
+    load();
+  }, []);
+
+  const today = getTodayKey();
+  const todayCount = data[today] || 0;
+  const remaining = Math.max(0, goal - todayCount);
+  const pct = Math.min(1, todayCount / goal);
+  const goalMet = todayCount >= goal;
+
+  const saveGoal = useCallback(async (g) => {
+    try { await window.storage.set(GOAL_KEY, String(g)); } catch (_) {}
+  }, []);
+
+  const saveData = useCallback(async (newData) => {
+    try { await window.storage.set(STORAGE_KEY, JSON.stringify(newData)); } catch (_) {}
+  }, []);
+
+  const addGlass = () => {
+    setRipple(true);
+    setTimeout(() => setRipple(false), 500);
+    const newData = { ...data, [today]: (data[today] || 0) + 1 };
+    setData(newData);
+    saveData(newData);
+  };
+
+  const removeGlass = () => {
+    if (todayCount === 0) return;
+    const newData = { ...data, [today]: todayCount - 1 };
+    setData(newData);
+    saveData(newData);
+  };
+
+  const handleGoalSave = () => {
+    const parsed = parseInt(tempGoal, 10);
+    if (!isNaN(parsed) && parsed >= 1 && parsed <= 20) {
+      setGoal(parsed);
+      saveGoal(parsed);
+    }
+    setEditingGoal(false);
+  };
+
+  const days = getLast7Days();
+
+  // Wave animation fill height
+  const waveY = 100 - pct * 100;
+
+  return (
+    <div style={{
+      minHeight: "100vh",
+      background: "linear-gradient(160deg, #0d1b2a 0%, #1a3a5c 50%, #0d2137 100%)",
+      fontFamily: "'Inter', system-ui, sans-serif",
+      color: "#e8f4fd",
+      display: "flex",
+      flexDirection: "column",
+      alignItems: "center",
+      padding: "0 0 40px 0",
+      maxWidth: "430px",
+      margin: "0 auto",
+    }}>
+
+      {/* Header */}
+      <div style={{
+        width: "100%",
+        padding: "52px 24px 20px",
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "flex-start",
+        boxSizing: "border-box",
+      }}>
+        <div>
+          <div style={{ fontSize: 11, letterSpacing: "0.18em", color: "#5aafe8", textTransform: "uppercase", marginBottom: 4 }}>
+            Today
+          </div>
+          <div style={{ fontSize: 18, fontWeight: 700, color: "#e8f4fd" }}>
+            {new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}
+          </div>
+        </div>
+
+        {/* Goal badge */}
+        <button
+          onClick={() => { setTempGoal(String(goal)); setEditingGoal(true); }}
+          style={{
+            background: "rgba(90,175,232,0.12)",
+            border: "1.5px solid rgba(90,175,232,0.3)",
+            borderRadius: 20,
+            padding: "6px 14px",
+            color: "#5aafe8",
+            fontSize: 13,
+            fontWeight: 600,
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            gap: 5,
+          }}
+        >
+          🎯 Goal: {goal}
+        </button>
+      </div>
+
+      {/* Goal edit modal */}
+      {editingGoal && (
+        <div style={{
+          position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)",
+          display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100,
+        }}>
+          <div style={{
+            background: "#0d2137", border: "1.5px solid rgba(90,175,232,0.25)",
+            borderRadius: 24, padding: "32px 28px", width: 280, textAlign: "center",
+          }}>
+            <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 6 }}>Daily Goal</div>
+            <div style={{ fontSize: 12, color: "#5aafe8", marginBottom: 20 }}>How many glasses per day?</div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 16, marginBottom: 24 }}>
+              <button
+                onClick={() => setTempGoal(v => String(Math.max(1, parseInt(v || "1") - 1)))}
+                style={{ width: 40, height: 40, borderRadius: 20, background: "rgba(90,175,232,0.15)", border: "none", color: "#5aafe8", fontSize: 22, cursor: "pointer" }}
+              >−</button>
+              <input
+                type="number" min="1" max="20" value={tempGoal}
+                onChange={e => setTempGoal(e.target.value)}
+                style={{
+                  width: 60, textAlign: "center", fontSize: 28, fontWeight: 800,
+                  background: "transparent", border: "none", color: "#e8f4fd", outline: "none",
+                }}
+              />
+              <button
+                onClick={() => setTempGoal(v => String(Math.min(20, parseInt(v || "1") + 1)))}
+                style={{ width: 40, height: 40, borderRadius: 20, background: "rgba(90,175,232,0.15)", border: "none", color: "#5aafe8", fontSize: 22, cursor: "pointer" }}
+              >+</button>
+            </div>
+            <div style={{ display: "flex", gap: 10 }}>
+              <button onClick={() => setEditingGoal(false)} style={{
+                flex: 1, padding: "12px 0", borderRadius: 14, background: "transparent",
+                border: "1.5px solid rgba(90,175,232,0.2)", color: "#5aafe8", fontSize: 14, cursor: "pointer",
+              }}>Cancel</button>
+              <button onClick={handleGoalSave} style={{
+                flex: 1, padding: "12px 0", borderRadius: 14, background: "#1a7ac7",
+                border: "none", color: "#fff", fontSize: 14, fontWeight: 700, cursor: "pointer",
+              }}>Save</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Big circular progress */}
+      <div style={{ position: "relative", width: 230, height: 230, margin: "12px 0 8px" }}>
+        {/* SVG wave fill circle */}
+        <svg width="230" height="230" style={{ position: "absolute", top: 0, left: 0 }}>
+          <defs>
+            <clipPath id="circleClip">
+              <circle cx="115" cy="115" r="100" />
+            </clipPath>
+            <linearGradient id="waveGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={goalMet ? "#00d4aa" : "#3b9ede"} />
+              <stop offset="100%" stopColor={goalMet ? "#00897a" : "#1a5fa8"} />
+            </linearGradient>
+          </defs>
+          {/* Background circle */}
+          <circle cx="115" cy="115" r="100" fill="rgba(13,33,55,0.8)" />
+          {/* Water fill with wave */}
+          <g clipPath="url(#circleClip)">
+            <rect
+              x="0" y={230 * (1 - pct)}
+              width="230" height={230 * pct}
+              fill="url(#waveGrad)"
+              opacity="0.25"
+            />
+            {/* Wave top */}
+            <svg
+              x="0" y={230 * (1 - pct) - 18}
+              width="230" height="36"
+              viewBox="0 0 200 36"
+              preserveAspectRatio="none"
+            >
+              <path d="M0,18 C30,30 70,6 100,18 C130,30 170,6 200,18 L200,36 L0,36 Z"
+                fill={goalMet ? "#00d4aa" : "#3b9ede"} opacity="0.35">
+                <animateTransform attributeName="transform" type="translate"
+                  values="0,0;-100,0;0,0" dur="4s" repeatCount="indefinite" />
+              </path>
+              <path d="M0,18 C40,8 80,28 100,18 C120,8 160,28 200,18 L200,36 L0,36 Z"
+                fill={goalMet ? "#00d4aa" : "#2a8fd4"} opacity="0.25">
+                <animateTransform attributeName="transform" type="translate"
+                  values="-100,0;0,0;-100,0" dur="3s" repeatCount="indefinite" />
+              </path>
+            </svg>
+            <rect
+              x="0" y={230 * (1 - pct)}
+              width="230" height={230 * pct}
+              fill="url(#waveGrad)"
+              opacity="0.35"
+            />
+          </g>
+          {/* Ring */}
+          <circle cx="115" cy="115" r="100" fill="none"
+            stroke={goalMet ? "rgba(0,212,170,0.4)" : "rgba(90,175,232,0.2)"} strokeWidth="2" />
+          {/* Progress arc */}
+          <circle cx="115" cy="115" r="100" fill="none"
+            stroke={goalMet ? "#00d4aa" : "#3b9ede"} strokeWidth="4"
+            strokeDasharray={`${Math.PI * 200 * pct} ${Math.PI * 200}`}
+            strokeLinecap="round"
+            transform="rotate(-90 115 115)"
+            style={{ transition: "stroke-dasharray 0.5s ease" }}
+          />
+        </svg>
+
+        {/* Center text */}
+        <div style={{
+          position: "absolute", inset: 0, display: "flex", flexDirection: "column",
+          alignItems: "center", justifyContent: "center",
+        }}>
+          <div style={{
+            fontSize: 58, fontWeight: 800, lineHeight: 1,
+            color: goalMet ? "#00d4aa" : "#e8f4fd",
+            transition: "color 0.4s",
+          }}>
+            {todayCount}
+          </div>
+          <div style={{ fontSize: 14, color: "rgba(232,244,253,0.5)", marginTop: 2 }}>
+            of {goal} glasses
+          </div>
+          <div style={{
+            marginTop: 8, fontSize: 12, fontWeight: 600,
+            color: goalMet ? "#00d4aa" : "#5aafe8",
+            letterSpacing: "0.06em",
+          }}>
+            {goalMet ? "✓ Goal reached!" : `${remaining} to go`}
+          </div>
+        </div>
+      </div>
+
+      {/* Stats row */}
+      <div style={{
+        display: "flex", gap: 12, margin: "4px 24px 24px",
+        width: "calc(100% - 48px)",
+      }}>
+        {[
+          { label: "Drunk", value: todayCount, unit: "glasses" },
+          { label: "Remaining", value: remaining, unit: "glasses" },
+          { label: "Progress", value: Math.round(pct * 100), unit: "%" },
+        ].map(s => (
+          <div key={s.label} style={{
+            flex: 1, background: "rgba(255,255,255,0.04)",
+            borderRadius: 16, padding: "12px 10px", textAlign: "center",
+            border: "1px solid rgba(90,175,232,0.1)",
+          }}>
+            <div style={{ fontSize: 20, fontWeight: 800, color: "#e8f4fd" }}>{s.value}</div>
+            <div style={{ fontSize: 10, color: "rgba(232,244,253,0.4)", marginTop: 2, textTransform: "uppercase", letterSpacing: "0.1em" }}>{s.unit}</div>
+            <div style={{ fontSize: 10, color: "#5aafe8", marginTop: 2 }}>{s.label}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Big add button */}
+      <button
+        onClick={addGlass}
+        style={{
+          width: 200, height: 200,
+          borderRadius: "50%",
+          background: goalMet
+            ? "radial-gradient(circle at 40% 35%, #00d4aa, #00897a)"
+            : "radial-gradient(circle at 40% 35%, #3b9ede, #1a5fa8)",
+          border: "none",
+          cursor: "pointer",
+          display: "flex", flexDirection: "column",
+          alignItems: "center", justifyContent: "center",
+          boxShadow: goalMet
+            ? "0 0 40px rgba(0,212,170,0.35), 0 8px 32px rgba(0,0,0,0.4)"
+            : "0 0 40px rgba(59,158,222,0.35), 0 8px 32px rgba(0,0,0,0.4)",
+          transition: "transform 0.1s, box-shadow 0.3s",
+          transform: ripple ? "scale(0.94)" : "scale(1)",
+          WebkitTapHighlightColor: "transparent",
+          position: "relative",
+          overflow: "hidden",
+        }}
+      >
+        {/* Ripple effect */}
+        {ripple && (
+          <div style={{
+            position: "absolute", width: "100%", height: "100%",
+            borderRadius: "50%",
+            background: "rgba(255,255,255,0.15)",
+            animation: "ripple 0.5s ease-out",
+          }} />
+        )}
+        <div style={{ fontSize: 48, lineHeight: 1 }}>💧</div>
+        <div style={{ fontSize: 14, fontWeight: 700, marginTop: 8, color: "rgba(255,255,255,0.9)", letterSpacing: "0.05em" }}>
+          {goalMet ? "Add more" : "Drank a glass"}
+        </div>
+        <div style={{ fontSize: 11, color: "rgba(255,255,255,0.55)", marginTop: 4 }}>
+          tap to log
+        </div>
+      </button>
+
+      {/* Undo button */}
+      <button
+        onClick={removeGlass}
+        disabled={todayCount === 0}
+        style={{
+          marginTop: 14, background: "transparent",
+          border: "1px solid rgba(90,175,232,0.2)",
+          borderRadius: 20, padding: "8px 20px",
+          color: todayCount === 0 ? "rgba(90,175,232,0.25)" : "rgba(90,175,232,0.6)",
+          fontSize: 13, cursor: todayCount === 0 ? "default" : "pointer",
+          display: "flex", alignItems: "center", gap: 6,
+        }}
+      >
+        ↩ Remove last
+      </button>
+
+      {/* 7-day history */}
+      <div style={{
+        width: "calc(100% - 48px)",
+        margin: "32px 24px 0",
+        background: "rgba(255,255,255,0.03)",
+        borderRadius: 24,
+        border: "1px solid rgba(90,175,232,0.1)",
+        padding: "20px 16px",
+      }}>
+        <div style={{
+          fontSize: 11, letterSpacing: "0.15em", color: "#5aafe8",
+          textTransform: "uppercase", marginBottom: 16,
+        }}>
+          7-day history
+        </div>
+        <div style={{ display: "flex", gap: 6, justifyContent: "space-between" }}>
+          {days.map(day => {
+            const count = data[day] || 0;
+            const isToday = day === today;
+            const met = count >= goal;
+            const barPct = goal > 0 ? Math.min(1, count / goal) : 0;
+
+            return (
+              <div key={day} style={{
+                flex: 1, display: "flex", flexDirection: "column",
+                alignItems: "center", gap: 6,
+              }}>
+                {/* Bar */}
+                <div style={{
+                  width: "100%", height: 64,
+                  background: "rgba(90,175,232,0.08)",
+                  borderRadius: 8,
+                  position: "relative",
+                  overflow: "hidden",
+                  border: isToday ? "1.5px solid rgba(90,175,232,0.4)" : "1px solid rgba(90,175,232,0.08)",
+                }}>
+                  <div style={{
+                    position: "absolute", bottom: 0, left: 0, right: 0,
+                    height: `${barPct * 100}%`,
+                    background: met
+                      ? "linear-gradient(to top, #00897a, #00d4aa)"
+                      : "linear-gradient(to top, #1a5fa8, #3b9ede)",
+                    borderRadius: 6,
+                    transition: "height 0.4s ease",
+                  }} />
+                  {/* Goal line */}
+                  <div style={{
+                    position: "absolute", left: 0, right: 0, top: 0, height: 1.5,
+                    background: "rgba(255,255,255,0.12)",
+                  }} />
+                </div>
+
+                {/* Count */}
+                <div style={{
+                  fontSize: 13, fontWeight: 700,
+                  color: met ? "#00d4aa" : count > 0 ? "#e8f4fd" : "rgba(232,244,253,0.25)",
+                }}>
+                  {count > 0 ? count : "–"}
+                </div>
+
+                {/* Day label */}
+                <div style={{
+                  fontSize: 10, color: isToday ? "#5aafe8" : "rgba(232,244,253,0.35)",
+                  fontWeight: isToday ? 700 : 400,
+                  textTransform: "uppercase", letterSpacing: "0.08em",
+                }}>
+                  {isToday ? "Now" : formatDay(day)}
+                </div>
+
+                {/* Goal met dot */}
+                <div style={{
+                  width: 6, height: 6, borderRadius: 3,
+                  background: met ? "#00d4aa" : "transparent",
+                  border: met ? "none" : "1px solid rgba(90,175,232,0.2)",
+                }} />
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Legend */}
+        <div style={{
+          display: "flex", gap: 16, marginTop: 16, justifyContent: "center",
+        }}>
+          {[["#00d4aa", "Goal met"], ["#3b9ede", "In progress"]].map(([c, l]) => (
+            <div key={l} style={{ display: "flex", alignItems: "center", gap: 5 }}>
+              <div style={{ width: 8, height: 8, borderRadius: 2, background: c }} />
+              <span style={{ fontSize: 10, color: "rgba(232,244,253,0.4)", letterSpacing: "0.08em" }}>{l}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Motivational footer */}
+      <div style={{
+        marginTop: 28, fontSize: 12,
+        color: "rgba(232,244,253,0.3)",
+        textAlign: "center", padding: "0 24px",
+        lineHeight: 1.6,
+      }}>
+        {goalMet
+          ? "Well hydrated today 🎉 Keep it up!"
+          : `${remaining} more glass${remaining !== 1 ? "es" : ""} and you'll hit your goal.`}
+      </div>
+
+      <style>{`
+        @keyframes ripple {
+          from { transform: scale(0.5); opacity: 1; }
+          to { transform: scale(2); opacity: 0; }
+        }
+        * { box-sizing: border-box; }
+        input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; }
+      `}</style>
+    </div>
+  );
+}
