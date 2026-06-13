@@ -1,2 +1,2 @@
-# Water-Tracker
-Water Tracker
+# Workout Logger
+Workout Logger
